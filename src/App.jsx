@@ -500,11 +500,42 @@ function SectionHeading({ eyebrow, title, description }) {
 
 function Header({ theme, onToggleTheme }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const headerRef = useRef(null)
+  const scrollTimerRef = useRef(null)
 
-  const closeMenu = () => setMenuOpen(false)
+  useEffect(() => () => {
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current)
+    }
+  }, [])
+
+  const closeMenu = () => {
+    setMenuOpen(false)
+    document.body.style.overflow = ''
+  }
+
+  const handleMobileNavClick = (event, targetId) => {
+    event.preventDefault()
+    closeMenu()
+
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current)
+    }
+
+    scrollTimerRef.current = window.setTimeout(() => {
+      const target = document.getElementById(targetId)
+      if (!target) return
+      const navbarHeight = headerRef.current?.offsetHeight ?? 0
+      const elementTop = target.getBoundingClientRect().top + window.scrollY
+      window.scrollTo({
+        top: Math.max(0, elementTop - navbarHeight),
+        behavior: 'smooth',
+      })
+    }, 150)
+  }
 
   return (
-    <header className="site-header">
+    <header ref={headerRef} className="site-header z-50 pointer-events-auto">
       <nav className="nav-shell" aria-label="Main navigation">
         <a className="wordmark" href="#home" onClick={closeMenu} aria-label="Shwe Sin Phoo Lwin, home">
           <span className="wordmark-mark">S</span>
@@ -556,15 +587,20 @@ function Header({ theme, onToggleTheme }) {
           {menuOpen && (
             <motion.div
               id="mobile-navigation"
-              className="mobile-nav"
+              className="mobile-nav z-50 pointer-events-auto"
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.22 }}
             >
               {navLinks.map(([label, id]) => (
-                <a key={id} href={`#${id}`} className="mobile-nav-link" onClick={closeMenu}>
-                  {label}<ArrowDownRight size={16} />
+                <a
+                  key={id}
+                  href={`#${id}`}
+                  className="mobile-nav-link w-full"
+                  onClick={(event) => handleMobileNavClick(event, id)}
+                >
+                  {label}<ArrowDownRight size={16} aria-hidden="true" />
                 </a>
               ))}
             </motion.div>
@@ -698,7 +734,7 @@ function Hero() {
 
 function About() {
   return (
-    <section className="section-container about-section bg-transparent px-5 sm:px-8" id="about">
+    <section className="section-container about-section bg-transparent px-5 sm:px-8 scroll-mt-20" id="about">
       <Reveal>
         <SectionHeading eyebrow="01 — A LITTLE ABOUT ME" title="Curiosity meets quality." />
       </Reveal>
@@ -724,7 +760,7 @@ function About() {
 
 function Skills() {
   return (
-    <section className="section-container skills-section bg-transparent px-5 sm:px-8" id="skills">
+    <section className="section-container skills-section bg-transparent px-5 sm:px-8 scroll-mt-20" id="skills">
       <Reveal>
         <SectionHeading
           eyebrow="02 — THE TOOLKIT"
@@ -803,7 +839,7 @@ function Projects() {
     : portfolioData.projects.filter((project) => project.categories.includes(activeCategory))
 
   return (
-    <section className="section-container projects-section bg-transparent px-5 sm:px-8" id="projects">
+    <section className="section-container projects-section bg-transparent px-5 sm:px-8 scroll-mt-20" id="projects">
       <Reveal>
         <SectionHeading
           eyebrow="03 — SELECTED WORK"
@@ -845,7 +881,7 @@ function Education() {
   const [failedLogos, setFailedLogos] = useState({})
 
   return (
-    <section className="section-container education-section bg-transparent px-5 sm:px-8" id="education">
+    <section className="section-container education-section bg-transparent px-5 sm:px-8 scroll-mt-20" id="education">
       <Reveal>
         <SectionHeading
           eyebrow="04 — LEARNING JOURNEY"
@@ -946,7 +982,7 @@ function CopyControl({ value, label }) {
 
 function Contact() {
   return (
-    <section className="contact-section bg-transparent" id="contact">
+    <section className="contact-section bg-transparent scroll-mt-20" id="contact">
       <div className="section-container contact-container px-5 sm:px-8">
         <Reveal>
           <div className="contact-card">

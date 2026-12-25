@@ -59,8 +59,9 @@ main section[id] {
 
 .site-header {
   position: fixed;
-  z-index: 30;
+  z-index: 50;
   inset: 0 0 auto;
+  pointer-events: auto;
   border-bottom: 1px solid var(--border);
   background: var(--header-bg);
   backdrop-filter: blur(20px);
@@ -1874,6 +1875,7 @@ main section[id] {
 
   .mobile-nav {
     position: absolute;
+    z-index: 50;
     top: calc(100% + 1px);
     right: -20px;
     left: -20px;
@@ -1884,15 +1886,18 @@ main section[id] {
     border-bottom: 1px solid var(--border);
     background: var(--header-bg);
     backdrop-filter: blur(20px);
+    pointer-events: auto;
   }
 
   .mobile-nav-link {
     display: flex;
+    width: 100%;
     min-height: 45px;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid var(--border);
     color: var(--text);
+    cursor: pointer;
     font-size: 15px;
   }
 
