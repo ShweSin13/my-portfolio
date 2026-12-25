@@ -124,27 +124,27 @@ function AmbientCanvas({ theme }) {
     let frameId = 0
     const lightTheme = theme === 'light'
 
-    // Harmonious velvet rose, blush pearl & dusty rose-lavender palette
+    // Natural velvety/matte rose petal palettes (dusty rose, muted blush, deep crimson)
     const petalPalettes = lightTheme
       ? [
-          { core: '255, 224, 232', body: '244, 114, 148', rim: '225, 92, 130', glow: 'rgba(244, 114, 148, 0.36)' }, // warm velvet rose
-          { core: '255, 228, 242', body: '236, 112, 178', rim: '219, 88, 156', glow: 'rgba(236, 112, 178, 0.34)' }, // soft rose pink
-          { core: '255, 238, 246', body: '244, 168, 204', rim: '228, 128, 174', glow: 'rgba(244, 168, 204, 0.32)' }, // blush pearl
-          { core: '248, 224, 255', body: '208, 116, 226', rim: '188, 92, 208', glow: 'rgba(208, 116, 226, 0.30)' }, // dusty rose-lavender
+          { tip: '226, 162, 178', body: '196, 108, 130', base: '148, 62, 86', rim: '176, 86, 110' },   // muted dusty rose
+          { tip: '234, 186, 198', body: '208, 134, 152', base: '166, 92, 112', rim: '192, 116, 135' }, // antique blush pink
+          { tip: '204, 102, 124', body: '164, 58, 82', base: '118, 34, 54', rim: '142, 46, 68' },     // natural deep crimson
+          { tip: '218, 156, 176', body: '182, 106, 132', base: '136, 70, 94', rim: '162, 88, 112' },  // dusty mauve rose
         ]
       : [
-          { core: '255, 228, 235', body: '251, 113, 133', rim: '253, 164, 175', glow: 'rgba(251, 113, 133, 0.62)' }, // velvet rose (#FB7185)
-          { core: '255, 230, 244', body: '244, 114, 182', rim: '249, 168, 212', glow: 'rgba(244, 114, 182, 0.60)' }, // soft rose pink (#F472B6)
-          { core: '255, 242, 248', body: '251, 207, 232', rim: '252, 231, 243', glow: 'rgba(251, 207, 232, 0.56)' }, // blush pearl (#FBCFE8)
-          { core: '248, 222, 255', body: '232, 121, 249', rim: '240, 171, 252', glow: 'rgba(232, 121, 249, 0.54)' }, // warm dusty rose-lavender (#E879F9)
+          { tip: '218, 126, 146', body: '174, 68, 92', base: '108, 30, 48', rim: '194, 96, 118' },    // deep natural crimson rose
+          { tip: '226, 162, 176', body: '186, 104, 124', base: '124, 56, 74', rim: '204, 132, 148' }, // soft dusty rose
+          { tip: '232, 188, 196', body: '198, 134, 148', base: '138, 80, 94', rim: '214, 158, 170' }, // muted blush pink
+          { tip: '204, 104, 130', body: '152, 48, 74', base: '92, 22, 40', rim: '174, 72, 98' },      // velvety burgundy rose
         ]
 
-    // Fairy stardust: champagne gold (#FDE68A) & blush pink (#F9A8D4)
+    // Subtle matte dust specks (toned down from glowing stardust)
     const sparkleColors = lightTheme
-      ? ['217, 155, 56', '236, 92, 152', '192, 122, 224']
-      : ['253, 230, 138', '249, 168, 212', '255, 244, 218']
+      ? ['186, 118, 136', '198, 146, 158', '166, 104, 122']
+      : ['214, 166, 178', '196, 142, 156', '224, 198, 182']
 
-    // Cursor state for soft breeze repulsion & fairy trail spacing
+    // Cursor state for soft breeze repulsion & subtle trail spacing
     const cursor = { x: -9999, y: -9999, lastEmitX: -9999, lastEmitY: -9999, active: false }
 
     const createPetal = (x, y, options = {}) => {
@@ -157,11 +157,8 @@ function AmbientCanvas({ theme }) {
         depth,
         palette: petalPalettes[Math.floor(Math.random() * petalPalettes.length)],
         baseOpacity: lightTheme
-          ? 0.38 + Math.random() * 0.26
-          : 0.42 + Math.random() * 0.36, // 0.42 - 0.78
-        glowBlur: lightTheme
-          ? 6 + Math.random() * 4
-          : 12 + Math.random() * 6, // 12px - 18px soft luminous glow
+          ? 0.42 + Math.random() * 0.28
+          : 0.46 + Math.random() * 0.30, // soft natural transparency
         vy: options.vy ?? (0.018 + Math.random() * 0.022) * depth,
         vx: options.vx ?? (0.010 + Math.random() * 0.018) * depth,
         breezeX: 0,
@@ -236,27 +233,36 @@ function AmbientCanvas({ theme }) {
       context.translate(petal.x, petal.y)
       context.rotate(petal.angle)
       context.scale(tiltX, tiltY)
+      context.globalCompositeOperation = 'source-over'
+      context.shadowBlur = 0
+      context.shadowColor = 'transparent'
 
       drawRosePetalPath(petal.size, petal.curlBias)
 
-      // Rich radial gradient: brighter luminous blush core fading softly to outer rim
-      const grad = context.createRadialGradient(
-        -r * 0.08, -r * 0.14, r * 0.06,
-        0, 0, r * 1.08,
+      // Natural velvety shading: richer, deeper rose near the tapered base,
+      // softly lifting to a muted blush/dusty rose toward the curled upper edge
+      const grad = context.createLinearGradient(
+        r * 0.06, r * 0.88,
+        -r * 0.14, -r * 0.82,
       )
-      grad.addColorStop(0, `rgba(${petal.palette.core}, ${Math.min(0.95, alpha * 1.12)})`)
-      grad.addColorStop(0.52, `rgba(${petal.palette.body}, ${alpha * 0.90})`)
-      grad.addColorStop(1, `rgba(${petal.palette.body}, ${alpha * 0.52})`)
+      grad.addColorStop(0, `rgba(${petal.palette.base}, ${alpha * 0.96})`)
+      grad.addColorStop(0.54, `rgba(${petal.palette.body}, ${alpha * 0.90})`)
+      grad.addColorStop(1, `rgba(${petal.palette.tip}, ${alpha * 0.78})`)
 
       context.fillStyle = grad
-      context.shadowColor = petal.palette.glow
-      context.shadowBlur = petal.glowBlur
       context.fill()
 
-      // Delicate glowing rim stroke
-      context.shadowBlur = petal.glowBlur * 0.45
-      context.strokeStyle = `rgba(${petal.palette.rim}, ${alpha * 0.62})`
-      context.lineWidth = 0.85
+      // Subtle organic matte edge definition (no glow)
+      context.strokeStyle = `rgba(${petal.palette.rim}, ${alpha * 0.28})`
+      context.lineWidth = 0.65
+      context.stroke()
+
+      // Delicate central crease/vein hint for realistic petal texture
+      context.beginPath()
+      context.moveTo(0, r * 0.68)
+      context.quadraticCurveTo(r * 0.05 * (petal.curlBias - 1) * 10, r * 0.12, -r * 0.04, -r * 0.42)
+      context.strokeStyle = `rgba(${petal.palette.base}, ${alpha * 0.22})`
+      context.lineWidth = 0.5
       context.stroke()
 
       context.restore()
@@ -266,8 +272,11 @@ function AmbientCanvas({ theme }) {
       context.save()
       context.translate(x, y)
       context.rotate(rotation)
+      context.globalCompositeOperation = 'source-over'
+      context.shadowBlur = 0
+      context.shadowColor = 'transparent'
       context.beginPath()
-      const inner = radius * 0.25
+      const inner = radius * 0.28
       for (let i = 0; i < 8; i += 1) {
         const rad = i % 2 === 0 ? radius : inner
         const a = (i * Math.PI) / 4
@@ -279,8 +288,6 @@ function AmbientCanvas({ theme }) {
       context.closePath()
 
       context.fillStyle = `rgba(${color}, ${alpha})`
-      context.shadowColor = `rgba(${color}, ${Math.min(0.85, alpha)})`
-      context.shadowBlur = lightTheme ? 5 : 10
       context.fill()
       context.restore()
     }
@@ -310,10 +317,13 @@ function AmbientCanvas({ theme }) {
       cursor.active = true
 
       const dist = Math.hypot(mx - cursor.lastEmitX, my - cursor.lastEmitY)
-      if (dist >= 7) {
+      if (dist >= 16) {
         cursor.lastEmitX = mx
         cursor.lastEmitY = my
-        emitSparkle(mx + (Math.random() - 0.5) * 8, my + (Math.random() - 0.5) * 8)
+        emitSparkle(mx + (Math.random() - 0.5) * 8, my + (Math.random() - 0.5) * 8, {
+          radius: 1.8 + Math.random() * 2.0,
+          maxLife: 480 + Math.random() * 140,
+        })
       }
     }
 
@@ -345,15 +355,15 @@ function AmbientCanvas({ theme }) {
         burstPetals.push(petal)
       }
 
-      // Accompanying tiny champagne sparkles
-      for (let i = 0; i < 8; i += 1) {
+      // Subtle accompanying soft dust specks on click
+      for (let i = 0; i < 4; i += 1) {
         const angle = Math.random() * Math.PI * 2
-        const speed = 0.036 + Math.random() * 0.068
+        const speed = 0.030 + Math.random() * 0.052
         emitSparkle(cx, cy, {
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
-          radius: 3 + Math.random() * 4,
-          maxLife: 620 + Math.random() * 240,
+          radius: 2 + Math.random() * 2.4,
+          maxLife: 500 + Math.random() * 180,
         })
       }
     }
@@ -438,8 +448,8 @@ function AmbientCanvas({ theme }) {
         s.rotation += s.rotSpeed * dt
 
         const progress = s.life / s.maxLife
-        const twinkle = 0.7 + 0.3 * Math.sin(progress * Math.PI * 4)
-        const alpha = (1 - progress) * twinkle * (lightTheme ? 0.80 : 0.94)
+        const twinkle = 0.78 + 0.22 * Math.sin(progress * Math.PI * 3)
+        const alpha = (1 - progress) * twinkle * (lightTheme ? 0.30 : 0.34)
         const radius = s.radius * (0.55 + 0.45 * (1 - progress))
 
         drawFourPointStar(s.x, s.y, radius, s.rotation, s.color, alpha)
