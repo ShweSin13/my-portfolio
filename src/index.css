@@ -18,44 +18,44 @@
   --surface-solid: #0e1525;
   --surface-raised: rgba(17, 28, 48, 0.85);
   --text: #c7d5e5;
-  --text-strong: #eaf6ff;
-  --muted: #a2b1c5;
-  --faint: #8190a5;
-  --border: rgba(235, 195, 184, 0.18);
-  --border-strong: rgba(235, 195, 184, 0.34);
-  --accent: #ebc3b8;
-  --accent-strong: #dfaba0;
-  --accent-soft: #f6ddd6;
-  --accent-glow: rgba(235, 195, 184, 0.32);
-  --accent-tint: rgba(235, 195, 184, 0.1);
+  --text-strong: #f5f3ff;
+  --muted: #a8b0c7;
+  --faint: #848da6;
+  --border: rgba(198, 155, 255, 0.22);
+  --border-strong: rgba(198, 155, 255, 0.42);
+  --accent: #c69bff;
+  --accent-strong: #a875ff;
+  --accent-soft: #e4ccff;
+  --accent-glow: rgba(168, 117, 255, 0.4);
+  --accent-tint: rgba(168, 117, 255, 0.12);
   --green: #34d399;
   --header-bg: rgba(7, 11, 20, 0.86);
   --shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
 }
 
 :root[data-theme="light"] {
-  color: #27263a;
-  background: #fff8fb;
+  color: #1e1b2e;
+  background: #faf8ff;
 
-  --page: #fff8fb;
-  --page-soft: #fdf2f8;
-  --surface: rgba(255, 255, 255, 0.74);
-  --surface-solid: #fff;
-  --surface-raised: #fdf2f0;
-  --text: #344359;
-  --text-strong: #14263b;
-  --muted: #52657d;
-  --faint: #71839a;
-  --border: rgba(183, 110, 121, 0.2);
-  --border-strong: rgba(183, 110, 121, 0.36);
-  --accent: #b76e79;
-  --accent-strong: #a85d68;
-  --accent-soft: #c48279;
-  --accent-glow: rgba(183, 110, 121, 0.22);
-  --accent-tint: #fdf2f0;
+  --page: #faf8ff;
+  --page-soft: #f5f3ff;
+  --surface: rgba(255, 255, 255, 0.78);
+  --surface-solid: #ffffff;
+  --surface-raised: #f5f3ff;
+  --text: #1e1b2e;
+  --text-strong: #171326;
+  --muted: #4c4663;
+  --faint: #6e6787;
+  --border: rgba(124, 58, 237, 0.24);
+  --border-strong: rgba(109, 40, 217, 0.42);
+  --accent: #7c3aed;
+  --accent-strong: #6d28d9;
+  --accent-soft: #8b5cf6;
+  --accent-glow: rgba(124, 58, 237, 0.28);
+  --accent-tint: #ede9fe;
   --green: #18875f;
-  --header-bg: rgba(255, 248, 251, 0.88);
-  --shadow: 0 20px 60px rgba(122, 70, 80, 0.1);
+  --header-bg: rgba(250, 248, 255, 0.88);
+  --shadow: 0 20px 60px rgba(76, 29, 149, 0.1);
 }
 
 * {
@@ -105,13 +105,13 @@ a:focus-visible {
 }
 
 ::selection {
-  color: #241418;
-  background: #ebc3b8;
+  color: #160c24;
+  background: #c69bff;
 }
 
 :root[data-theme="light"] ::selection {
   color: #ffffff;
-  background: #b76e79;
+  background: #6d28d9;
 }
 
 @media (prefers-reduced-motion: reduce) {

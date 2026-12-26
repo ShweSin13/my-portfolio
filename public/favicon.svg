@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
-    <linearGradient id="rose-crimson" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F43F5E" />
-      <stop offset="52%" stop-color="#DB2777" />
-      <stop offset="100%" stop-color="#BE185D" />
+    <linearGradient id="soft-lavender" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C084FC" />
+      <stop offset="52%" stop-color="#8B5CF6" />
+      <stop offset="100%" stop-color="#7C3AED" />
     </linearGradient>
   </defs>
-  <rect x="0" y="0" width="64" height="64" rx="14" fill="url(#rose-crimson)" />
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="url(#soft-lavender)" />
   <text
     x="32"
     y="34"

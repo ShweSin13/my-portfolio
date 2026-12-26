@@ -110,375 +110,611 @@ function TechPill({ label }) {
   )
 }
 
+const SILK_VERTEX_SHADER = `
+  attribute vec2 aUv; // u in [-1.0, 1.0], v in [-1.0, 1.0]
+
+  uniform mat4 uProj;
+  uniform float uTime;
+  uniform float uScrollOffset;
+  uniform float uScrollTwist;
+  uniform float uCamDist;
+  uniform float uRibbonId;    // 0.0 = primary foreground, 1.0 = secondary counter-flow
+  uniform float uZOffset;
+  uniform float uPhase;
+  uniform float uCurveScaleY;
+  uniform float uCurveBiasY;
+  uniform float uNarrow;      // 0.0 on desktop (aspect >= 1.1) -> 1.0 on mobile portrait (aspect <= 0.5)
+  uniform vec2 uPointer;
+  uniform float uPointerAmt;
+
+  varying vec3 vNormal;
+  varying vec3 vViewPos;
+  varying vec2 vUv;
+
+  // Single sculptural 3D silk ribbon with smooth narrow/mobile framing (desktop unchanged at uNarrow=0)
+  vec3 evalSpine(float u, float t) {
+    float xSpan = mix(3.9, 1.95, uNarrow);
+    float x = u * xSpan;
+    float breeze = uPointerAmt * exp(-pow((u - uPointer.x * 0.48) * 2.2, 2.0));
+
+    // Smoothly blend desktop lower-left sweep into balanced full-twist mobile sweep
+    float desktopRise = smoothstep(-0.20, 0.85, u);
+    float mobileRise = smoothstep(-0.65, 0.65, u);
+    float rise = mix(desktopRise, mobileRise, uNarrow);
+    float desktopBase = mix(-1.18, -0.15, desktopRise);
+    float mobileBase = mix(-0.52, 0.62, mobileRise);
+    float yBase = mix(desktopBase, mobileBase, uNarrow);
+    float waveAmp = mix(0.18, 0.24, uNarrow);
+
+    float y = (yBase
+            + waveAmp * sin(u * 2.5 - t * 0.44 + uPhase)
+            + 0.08 * cos(u * 4.3 + t * 0.30 - uPhase * 0.6)
+            + 0.04 * sin(u * 6.0 - t * 0.52)) * uCurveScaleY
+            + uCurveBiasY
+            + uScrollOffset
+            + breeze * uPointer.y * 0.18;
+    float z = 0.58 * cos(u * 2.1 - t * 0.38)
+            + 0.18 * sin(u * 3.8 + t * 0.32)
+            + uZOffset
+            + breeze * 0.14;
+    return vec3(x, y, z);
+  }
+
+  // Smooth Frenet-style twisted silk surface with organic billowing edge ripples
+  vec3 evalSilk(float u, float v, float t) {
+    vec3 P = evalSpine(u, t);
+    vec3 T = normalize(evalSpine(u + 0.01, t) - evalSpine(u - 0.01, t));
+    vec3 B = normalize(cross(T, vec3(0.0, 0.0, 1.0)));
+    vec3 N0 = normalize(cross(B, T));
+
+    float twist = u * 2.45 + 0.85 * sin(u * 1.8 - t * 0.46) + uScrollTwist;
+
+    vec3 W = B * cos(twist) + N0 * sin(twist);
+    vec3 H = -B * sin(twist) + N0 * cos(twist);
+
+    float halfWidth = (0.29 + 0.07 * sin(u * 2.4 - t * 0.42)) * mix(1.0, 0.72, uNarrow);
+
+    float billow = 0.13 * sin(v * 2.2 + u * 3.2 - t * 0.95) + 0.06 * cos(v * 1.57);
+    return P + W * (v * halfWidth) + H * billow;
+  }
+
+  void main() {
+    float u = aUv.x;
+    float v = aUv.y;
+    float t = uTime;
+
+    vec3 pos = evalSilk(u, v, t);
+    vec3 dU = evalSilk(u + 0.005, v, t) - evalSilk(u - 0.005, v, t);
+    vec3 dV = evalSilk(u, v + 0.01, t) - evalSilk(u, v - 0.01, t);
+    vec3 normal = normalize(cross(dU, dV));
+
+    vec3 viewPos = pos - vec3(0.0, 0.0, uCamDist);
+    vNormal = normal;
+    vViewPos = viewPos;
+    vUv = aUv;
+
+    gl_Position = uProj * vec4(viewPos, 1.0);
+  }
+`
+
+const SILK_FRAGMENT_SHADER = `
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+  #else
+    precision mediump float;
+  #endif
+
+  uniform float uTheme;
+  uniform float uDepthShade; // 1.0 for foreground Ribbon 1, 0.80 for deeper Ribbon 2
+  uniform vec2 uLightShift;
+
+  varying vec3 vNormal;
+  varying vec3 vViewPos;
+  varying vec2 vUv;
+
+  void main() {
+    vec3 N = gl_FrontFacing ? normalize(vNormal) : -normalize(vNormal);
+    vec3 V = normalize(-vViewPos);
+
+    // Subtle desktop pointer lighting shift (single pass, zero loops)
+    vec3 L1 = normalize(vec3(-0.48 + uLightShift.x * 0.40, 0.64 + uLightShift.y * 0.28, 0.62));
+    vec3 L2 = normalize(vec3(0.64 - uLightShift.x * 0.24, -0.40 - uLightShift.y * 0.16, 0.46));
+    vec3 H1 = normalize(L1 + V);
+
+    float wrapKey = clamp((dot(N, L1) + 0.56) / 1.56, 0.0, 1.0);
+    float softKey = pow(wrapKey, 1.26);
+    float fillTerm = clamp((dot(N, L2) + 0.52) / 1.52, 0.0, 1.0) * 0.34;
+    float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.5);
+    float crestSheen = pow(max(dot(N, H1), 0.0), 8.5) * (0.40 + 0.60 * wrapKey);
+
+    // ---- DARK MODE: Smoky Lavender-Gray (+15% lavender undertone, zero white glare) ----
+    vec3 dCharcoal = vec3(0.137, 0.118, 0.169); // #231E2B charcoal plum-gray
+    vec3 dFold     = vec3(0.192, 0.165, 0.235); // #312A3C deep shadow fold
+    vec3 dSlateLo  = vec3(0.263, 0.231, 0.322); // #433B52 smoky slate-lavender
+    vec3 dSlateHi  = vec3(0.353, 0.314, 0.431); // #5A506E slate-lavender mid drape
+    vec3 dTaupeLo  = vec3(0.478, 0.431, 0.569); // #7A6E91 dusty lavender-gray
+    vec3 dTaupeHi  = vec3(0.545, 0.498, 0.639); // #8B7FA3 primary silk body
+    vec3 dHero     = vec3(0.647, 0.600, 0.741); // #A599BD soft smoky lavender-gray crest
+    vec3 dPeak     = vec3(0.741, 0.698, 0.831); // #BDB2D4 gentle peak on narrow ridges
+
+    float tone = clamp(softKey * 0.88 + fillTerm * 0.26, 0.0, 1.0);
+    vec3 dCol = mix(dCharcoal, dFold, smoothstep(0.05, 0.24, tone));
+    dCol = mix(dCol, dSlateLo, smoothstep(0.18, 0.38, tone));
+    dCol = mix(dCol, dSlateHi, smoothstep(0.32, 0.54, tone));
+    dCol = mix(dCol, dTaupeLo, smoothstep(0.46, 0.68, tone));
+    dCol = mix(dCol, dTaupeHi, smoothstep(0.60, 0.84, tone));
+
+    // Signature #A599BD satin crest sheen peaking gently at #BDB2D4
+    float sheenMix = clamp(crestSheen * 0.62 + fresnel * 0.42, 0.0, 1.0);
+    vec3 dSheenCol = mix(dHero, dPeak, smoothstep(0.48, 0.96, crestSheen * 0.92 + fresnel * 0.26));
+    dCol = mix(dCol, dSheenCol, sheenMix * 0.74);
+    dCol = min(dCol, dPeak);
+
+    // Deeper atmospheric shading (~82%) on Ribbon 2 for clean 3D depth separation
+    dCol *= uDepthShade;
+
+    // ---- LIGHT MODE: Rich Sculptural Soft Lavender Silk (#5C4794 -> #CFC4F2) ----
+    vec3 lCrevice = vec3(0.361, 0.278, 0.580); // #5C4794 deepest fold shadow
+    vec3 lFold    = vec3(0.443, 0.357, 0.690); // #715BB0 sculpted lavender-violet fold
+    vec3 lBodyLo  = vec3(0.557, 0.475, 0.800); // #8E79CC rich soft lavender body
+    vec3 lBodyHi  = vec3(0.643, 0.565, 0.859); // #A490DB soft lavender body highlight
+    vec3 lRim     = vec3(0.494, 0.408, 0.749); // #7E68BF subtle grazing rim contour
+    vec3 lCrestLo = vec3(0.741, 0.690, 0.910); // #BDB0E8 luminous pastel lavender sheen
+    vec3 lCrestHi = vec3(0.812, 0.769, 0.949); // #CFC4F2 strict upper cap (never white)
+
+    vec3 lCol = mix(lCrevice, lFold, smoothstep(0.06, 0.28, tone));
+    lCol = mix(lCol, lBodyLo, smoothstep(0.22, 0.50, tone));
+    lCol = mix(lCol, lBodyHi, smoothstep(0.44, 0.78, tone));
+
+    vec3 lSheenCol = mix(lCrestLo, lCrestHi, smoothstep(0.42, 0.94, crestSheen * 0.90 + softKey * 0.24));
+    lCol = mix(lCol, lSheenCol, clamp(crestSheen * 0.58 + smoothstep(0.66, 0.96, tone) * 0.34, 0.0, 0.76));
+    // Deepen outer grazing contour subtly so the 3D silhouette pops cleanly on white
+    lCol = mix(lCol, lRim, fresnel * 0.42);
+    lCol = min(lCol, lCrestHi);
+
+    // Crisp solid silk (0.95) with razor-thin 0.02 AA edge polish along vUv.y
+    float edgePolish = smoothstep(1.0, 0.96, abs(vUv.y));
+    float alpha = 0.95 * edgePolish;
+
+    vec3 finalCol = mix(dCol, lCol, uTheme);
+    gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), alpha);
+  }
+`
+
+function compileShader(gl, type, source) {
+  const shader = gl.createShader(type)
+  if (!shader) return null
+  gl.shaderSource(shader, source)
+  gl.compileShader(shader)
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader)
+    return null
+  }
+  return shader
+}
+
+// Shared static strip mesh: u in [-1.0, 1.0] (220 segs), v in [-1.0, 1.0] (36 segs)
+function buildSilkGrid(uSegs = 220, vSegs = 36) {
+  const cols = vSegs + 1
+  const rows = uSegs + 1
+  const uvs = new Float32Array(rows * cols * 2)
+  const indices = new Uint16Array(uSegs * vSegs * 6)
+
+  let vPtr = 0
+  for (let i = 0; i < rows; i += 1) {
+    const u = (i / uSegs) * 2 - 1
+    for (let j = 0; j < cols; j += 1) {
+      uvs[vPtr++] = u
+      uvs[vPtr++] = (j / vSegs) * 2 - 1
+    }
+  }
+
+  let iPtr = 0
+  for (let i = 0; i < uSegs; i += 1) {
+    for (let j = 0; j < vSegs; j += 1) {
+      const a = i * cols + j
+      const b = (i + 1) * cols + j
+      const c = a + 1
+      const d = b + 1
+      indices[iPtr++] = a
+      indices[iPtr++] = b
+      indices[iPtr++] = c
+      indices[iPtr++] = b
+      indices[iPtr++] = d
+      indices[iPtr++] = c
+    }
+  }
+
+  return { uvs, indices }
+}
+
+// Standard perspective projection matrix (column-major)
+function writePerspective(out, fovY, aspect, near, far) {
+  const f = 1 / Math.tan(fovY * 0.5)
+  const invRange = 1 / (near - far)
+  out[0] = f / Math.max(aspect, 0.001)
+  out[1] = 0
+  out[2] = 0
+  out[3] = 0
+
+  out[4] = 0
+  out[5] = f
+  out[6] = 0
+  out[7] = 0
+
+  out[8] = 0
+  out[9] = 0
+  out[10] = (far + near) * invRange
+  out[11] = -1
+
+  out[12] = 0
+  out[13] = 0
+  out[14] = 2 * far * near * invRange
+  out[15] = 0
+}
+
+const COMPOSITOR_LAYER_STYLE = {
+  willChange: 'transform',
+  transform: 'translateZ(0)',
+  backfaceVisibility: 'hidden',
+}
+
+// Render strictly ONE clean sculptural 3D silk ribbon (Ribbon 1 only)
+const RIBBON_PASSES = [
+  {
+    id: 0.0,
+    zOffset: 0.0,
+    phase: 0.0,
+    speed: 1.0,
+    depthShade: 1.0,
+    scrollMult: 1.0,
+    deskScaleY: 1.0,
+    deskBiasY: 0.0,
+    mobScaleY: 0.62,
+    mobBiasY: -0.66,
+  },
+]
+
 function AmbientCanvas({ theme }) {
   const canvasRef = useRef(null)
+  const targetThemeRef = useRef(theme === 'light' ? 1 : 0)
+  const animStateRef = useRef({
+    scrollNorm: 0,
+    targetScrollNorm: 0,
+    pointerX: 0,
+    pointerY: 0,
+    targetPointerX: 0,
+    targetPointerY: 0,
+    pointerActive: 0,
+    targetPointerActive: 0,
+    maxScroll: 0,
+    elapsed: 0,
+    currentTheme: theme === 'light' ? 1 : 0,
+  })
+  const [webglFailed, setWebglFailed] = useState(false)
+
+  useEffect(() => {
+    targetThemeRef.current = theme === 'light' ? 1 : 0
+  }, [theme])
 
   useEffect(() => {
     const canvas = canvasRef.current
-    const context = canvas?.getContext('2d')
-    if (!canvas || !context) return undefined
+    if (!canvas) return undefined
 
-    let width = 0
-    let height = 0
-    let pixelRatio = 1
+    const gl = canvas.getContext('webgl', {
+      alpha: true,
+      antialias: true,
+      depth: true,
+      stencil: false,
+      powerPreference: 'default',
+      preserveDrawingBuffer: false,
+    })
+
+    if (!gl) {
+      setWebglFailed(true)
+      return undefined
+    }
+
+    const vertShader = compileShader(gl, gl.VERTEX_SHADER, SILK_VERTEX_SHADER)
+    const fragShader = compileShader(gl, gl.FRAGMENT_SHADER, SILK_FRAGMENT_SHADER)
+    if (!vertShader || !fragShader) {
+      if (vertShader) gl.deleteShader(vertShader)
+      if (fragShader) gl.deleteShader(fragShader)
+      setWebglFailed(true)
+      return undefined
+    }
+
+    const program = gl.createProgram()
+    if (!program) {
+      gl.deleteShader(vertShader)
+      gl.deleteShader(fragShader)
+      setWebglFailed(true)
+      return undefined
+    }
+
+    gl.attachShader(program, vertShader)
+    gl.attachShader(program, fragShader)
+    gl.linkProgram(program)
+
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program)
+      gl.deleteShader(vertShader)
+      gl.deleteShader(fragShader)
+      setWebglFailed(true)
+      return undefined
+    }
+
+    gl.useProgram(program)
+
+    // Upload ONE shared static 220 x 36 strip mesh once on mount
+    const grid = buildSilkGrid(220, 36)
+
+    const uvBuffer = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, grid.uvs, gl.STATIC_DRAW)
+    const uvLoc = gl.getAttribLocation(program, 'aUv')
+    gl.enableVertexAttribArray(uvLoc)
+    gl.vertexAttribPointer(uvLoc, 2, gl.FLOAT, false, 0, 0)
+
+    const indexBuffer = gl.createBuffer()
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, grid.indices, gl.STATIC_DRAW)
+
+    const uProj = gl.getUniformLocation(program, 'uProj')
+    const uTime = gl.getUniformLocation(program, 'uTime')
+    const uScrollOffset = gl.getUniformLocation(program, 'uScrollOffset')
+    const uScrollTwist = gl.getUniformLocation(program, 'uScrollTwist')
+    const uCamDist = gl.getUniformLocation(program, 'uCamDist')
+    const uRibbonId = gl.getUniformLocation(program, 'uRibbonId')
+    const uZOffset = gl.getUniformLocation(program, 'uZOffset')
+    const uPhase = gl.getUniformLocation(program, 'uPhase')
+    const uCurveScaleY = gl.getUniformLocation(program, 'uCurveScaleY')
+    const uCurveBiasY = gl.getUniformLocation(program, 'uCurveBiasY')
+    const uNarrow = gl.getUniformLocation(program, 'uNarrow')
+    const uPointer = gl.getUniformLocation(program, 'uPointer')
+    const uPointerAmt = gl.getUniformLocation(program, 'uPointerAmt')
+    const uTheme = gl.getUniformLocation(program, 'uTheme')
+    const uDepthShade = gl.getUniformLocation(program, 'uDepthShade')
+    const uLightShift = gl.getUniformLocation(program, 'uLightShift')
+
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    gl.depthMask(true)
+    gl.disable(gl.CULL_FACE)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    gl.clearColor(0, 0, 0, 0)
+
+    const projMat = new Float32Array(16)
+    const state = animStateRef.current
+    state.currentTheme = targetThemeRef.current
+
+    let viewW = window.innerWidth
+    let viewH = window.innerHeight
     let frameId = 0
-    const lightTheme = theme === 'light'
+    let isRunning = false
+    let prevTime = 0
 
-    // Natural velvety/matte rose petal palettes (dusty rose, muted blush, deep crimson)
-    const petalPalettes = lightTheme
-      ? [
-          { tip: '226, 162, 178', body: '196, 108, 130', base: '148, 62, 86', rim: '176, 86, 110' },   // muted dusty rose
-          { tip: '234, 186, 198', body: '208, 134, 152', base: '166, 92, 112', rim: '192, 116, 135' }, // antique blush pink
-          { tip: '204, 102, 124', body: '164, 58, 82', base: '118, 34, 54', rim: '142, 46, 68' },     // natural deep crimson
-          { tip: '218, 156, 176', body: '182, 106, 132', base: '136, 70, 94', rim: '162, 88, 112' },  // dusty mauve rose
-        ]
-      : [
-          { tip: '218, 126, 146', body: '174, 68, 92', base: '108, 30, 48', rim: '194, 96, 118' },    // deep natural crimson rose
-          { tip: '226, 162, 176', body: '186, 104, 124', base: '124, 56, 74', rim: '204, 132, 148' }, // soft dusty rose
-          { tip: '232, 188, 196', body: '198, 134, 148', base: '138, 80, 94', rim: '214, 158, 170' }, // muted blush pink
-          { tip: '204, 104, 130', body: '152, 48, 74', base: '92, 22, 40', rim: '174, 72, 98' },      // velvety burgundy rose
-        ]
+    const FOV_Y = (45 * Math.PI) / 180
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let prefersReducedMotion = motionQuery.matches
 
-    // Subtle matte dust specks (toned down from glowing stardust)
-    const sparkleColors = lightTheme
-      ? ['186, 118, 136', '198, 146, 158', '166, 104, 122']
-      : ['214, 166, 178', '196, 142, 156', '224, 198, 182']
+    const updateMaxScroll = () => {
+      state.maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+    }
 
-    // Cursor state for soft breeze repulsion & subtle trail spacing
-    const cursor = { x: -9999, y: -9999, lastEmitX: -9999, lastEmitY: -9999, active: false }
+    const readScrollNorm = () => (
+      state.maxScroll > 0 ? Math.max(0, Math.min(1, window.scrollY / state.maxScroll)) : 0
+    )
 
-    const createPetal = (x, y, options = {}) => {
-      const depth = options.depth ?? 0.78 + Math.random() * 0.42
-      const size = options.size ?? 15 + Math.random() * 13 // 15px - 28px
-      return {
-        x,
-        y,
-        size,
-        depth,
-        palette: petalPalettes[Math.floor(Math.random() * petalPalettes.length)],
-        baseOpacity: lightTheme
-          ? 0.42 + Math.random() * 0.28
-          : 0.46 + Math.random() * 0.30, // soft natural transparency
-        vy: options.vy ?? (0.018 + Math.random() * 0.022) * depth,
-        vx: options.vx ?? (0.010 + Math.random() * 0.018) * depth,
-        breezeX: 0,
-        breezeY: 0,
-        swayAmp: 0.012 + Math.random() * 0.020,
-        swayFreq: 0.0009 + Math.random() * 0.0010,
-        swayPhase: Math.random() * Math.PI * 2,
-        angle: options.angle ?? Math.random() * Math.PI * 2,
-        spinSpeed: options.spinSpeed ?? (Math.random() - 0.5) * 0.0012,
-        tiltPhase: Math.random() * Math.PI * 2,
-        tiltSpeed: 0.0012 + Math.random() * 0.0015,
-        flipPhase: Math.random() * Math.PI * 2,
-        flipSpeed: 0.0008 + Math.random() * 0.0012,
-        // Subtle asymmetry so each rose petal feels organically unique
-        curlBias: 0.92 + Math.random() * 0.16,
+    const resize = () => {
+      viewW = window.innerWidth
+      viewH = window.innerHeight
+      const isMobile = viewW < 768
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5)
+      const width = Math.max(1, Math.round(viewW * dpr))
+      const height = Math.max(1, Math.round(viewH * dpr))
+      canvas.width = width
+      canvas.height = height
+      gl.viewport(0, 0, width, height)
+      writePerspective(projMat, FOV_Y, width / height, 0.5, 24.0)
+      gl.uniformMatrix4fv(uProj, false, projMat)
+      updateMaxScroll()
+    }
+
+    const render = (timeSec) => {
+      const aspect = viewW / Math.max(viewH, 1)
+      const narrow = Math.max(0, Math.min(1, (1.1 - aspect) / (1.1 - 0.5)))
+      const camZ = 4.2 + (4.65 - 4.2) * narrow
+      const pWeight = viewW < 768 ? 0 : 1
+      const baseScrollOffset = Math.sin(state.scrollNorm * Math.PI) * 0.22 - (state.scrollNorm - 0.5) * 0.12
+      const scrollTwist = state.scrollNorm * 1.45
+
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      gl.uniform1f(uCamDist, camZ)
+      gl.uniform1f(uNarrow, narrow)
+      gl.uniform1f(uTheme, state.currentTheme)
+      gl.uniform2f(uPointer, state.pointerX * pWeight, state.pointerY * pWeight)
+      gl.uniform1f(uPointerAmt, pWeight ? state.pointerActive : 0)
+      gl.uniform2f(uLightShift, state.pointerX * pWeight, state.pointerY * pWeight)
+
+      for (let i = 0; i < RIBBON_PASSES.length; i += 1) {
+        const rb = RIBBON_PASSES[i]
+        gl.uniform1f(uRibbonId, rb.id)
+        gl.uniform1f(uZOffset, rb.zOffset)
+        gl.uniform1f(uPhase, rb.phase)
+        gl.uniform1f(uTime, timeSec * rb.speed)
+        gl.uniform1f(uScrollOffset, baseScrollOffset * rb.scrollMult)
+        gl.uniform1f(uScrollTwist, scrollTwist * rb.scrollMult)
+        gl.uniform1f(uCurveScaleY, 1.0)
+        gl.uniform1f(uCurveBiasY, 0.0)
+        gl.uniform1f(uDepthShade, rb.depthShade)
+
+        gl.drawElements(gl.TRIANGLES, grid.indices.length, gl.UNSIGNED_SHORT, 0)
       }
     }
 
-    const resize = () => {
-      width = window.innerWidth
-      height = window.innerHeight
-      pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
-      canvas.width = Math.round(width * pixelRatio)
-      canvas.height = Math.round(height * pixelRatio)
-      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+    const tick = (now) => {
+      if (!isRunning) return
+      const dt = prevTime ? Math.min((now - prevTime) / 1000, 0.05) : 0.016
+      prevTime = now
+
+      if (!prefersReducedMotion) {
+        state.elapsed += dt
+      }
+
+      const pointerDamp = 1 - Math.exp(-dt * 4.5)
+      const activeDamp = 1 - Math.exp(-dt * 3.0)
+      const scrollDamp = 1 - Math.exp(-dt * 4.0)
+      const themeDamp = 1 - Math.exp(-dt * 6.5)
+
+      state.pointerX += (state.targetPointerX - state.pointerX) * pointerDamp
+      state.pointerY += (state.targetPointerY - state.pointerY) * pointerDamp
+      state.pointerActive += (state.targetPointerActive - state.pointerActive) * activeDamp
+      state.scrollNorm += (state.targetScrollNorm - state.scrollNorm) * scrollDamp
+      state.currentTheme += (targetThemeRef.current - state.currentTheme) * themeDamp
+
+      render(state.elapsed)
+      frameId = window.requestAnimationFrame(tick)
+    }
+
+    const start = () => {
+      if (isRunning || document.hidden) return
+      isRunning = true
+      prevTime = 0
+      frameId = window.requestAnimationFrame(tick)
+    }
+
+    const stop = () => {
+      isRunning = false
+      if (frameId) {
+        window.cancelAnimationFrame(frameId)
+        frameId = 0
+      }
+    }
+
+    const handlePointerMove = (event) => {
+      if (event.pointerType === 'touch' || viewW < 768) return
+      const nx = (event.clientX / Math.max(viewW, 1)) * 2 - 1
+      const ny = 1 - (event.clientY / Math.max(viewH, 1)) * 2
+      state.targetPointerX = Math.max(-1, Math.min(1, nx))
+      state.targetPointerY = Math.max(-1, Math.min(1, ny))
+      state.targetPointerActive = 1
+    }
+
+    const handlePointerLeave = () => {
+      state.targetPointerActive = 0
+    }
+
+    const handleScroll = () => {
+      state.targetScrollNorm = readScrollNorm()
+    }
+
+    const handleResize = () => {
+      resize()
+      state.targetScrollNorm = readScrollNorm()
+      if (!isRunning) render(state.elapsed)
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stop()
+      } else {
+        updateMaxScroll()
+        state.targetScrollNorm = readScrollNorm()
+        start()
+      }
+    }
+
+    const handleMotionChange = (event) => {
+      prefersReducedMotion = event.matches
+      if (!isRunning) render(state.elapsed)
+    }
+
+    const handleContextLost = (event) => {
+      event.preventDefault()
+      stop()
+      setWebglFailed(true)
+    }
+
+    let resizeObserver = null
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        updateMaxScroll()
+        state.targetScrollNorm = readScrollNorm()
+      })
+      resizeObserver.observe(document.documentElement)
     }
 
     resize()
+    state.targetScrollNorm = readScrollNorm()
+    state.scrollNorm = state.targetScrollNorm
+    render(state.elapsed)
 
-    // 28 larger softly glowing ambient rose petals (24 - 32 range)
-    const ambientCount = 28
-    const ambientPetals = Array.from({ length: ambientCount }, () =>
-      createPetal(Math.random() * width, Math.random() * height),
-    )
+    window.addEventListener('pointermove', handlePointerMove, { passive: true })
+    window.addEventListener('pointerleave', handlePointerLeave, { passive: true })
+    window.addEventListener('scroll', handleScroll, { passive: true })
+    window.addEventListener('resize', handleResize, { passive: true })
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    motionQuery.addEventListener?.('change', handleMotionChange)
+    canvas.addEventListener('webglcontextlost', handleContextLost)
 
-    const burstPetals = []
-    const sparkles = []
-
-    const drawRosePetalPath = (size, curlBias) => {
-      // Broad, velvety, slightly curled teardrop/heart-curved rose petal silhouette
-      const s = size * 0.56
-      context.beginPath()
-      // Tapered velvety base
-      context.moveTo(0, s * 0.98)
-      // Left sweeping curved cheek curling upward
-      context.bezierCurveTo(
-        -s * 0.98 * curlBias, s * 0.62,
-        -s * 1.18, -s * 0.42,
-        -s * 0.52, -s * 0.88,
-      )
-      // Soft velvety rounded upper rim with gentle natural curl
-      context.bezierCurveTo(
-        -s * 0.18, -s * 1.10,
-        s * 0.12, -s * 0.92,
-        s * 0.46, -s * 0.94,
-      )
-      // Right fuller rose lobe sweeping down back to tapered base
-      context.bezierCurveTo(
-        s * 1.16, -s * 0.46,
-        s * 1.02 * curlBias, s * 0.58,
-        0, s * 0.98,
-      )
-      context.closePath()
+    if (!document.hidden) {
+      start()
     }
-
-    const renderPetal = (petal, alpha, now) => {
-      const tiltX = 0.56 + 0.44 * Math.cos(now * petal.tiltSpeed + petal.tiltPhase)
-      const tiltY = 0.72 + 0.28 * Math.sin(now * petal.flipSpeed + petal.flipPhase)
-      const r = petal.size * 0.65
-
-      context.save()
-      context.translate(petal.x, petal.y)
-      context.rotate(petal.angle)
-      context.scale(tiltX, tiltY)
-      context.globalCompositeOperation = 'source-over'
-      context.shadowBlur = 0
-      context.shadowColor = 'transparent'
-
-      drawRosePetalPath(petal.size, petal.curlBias)
-
-      // Natural velvety shading: richer, deeper rose near the tapered base,
-      // softly lifting to a muted blush/dusty rose toward the curled upper edge
-      const grad = context.createLinearGradient(
-        r * 0.06, r * 0.88,
-        -r * 0.14, -r * 0.82,
-      )
-      grad.addColorStop(0, `rgba(${petal.palette.base}, ${alpha * 0.96})`)
-      grad.addColorStop(0.54, `rgba(${petal.palette.body}, ${alpha * 0.90})`)
-      grad.addColorStop(1, `rgba(${petal.palette.tip}, ${alpha * 0.78})`)
-
-      context.fillStyle = grad
-      context.fill()
-
-      // Subtle organic matte edge definition (no glow)
-      context.strokeStyle = `rgba(${petal.palette.rim}, ${alpha * 0.28})`
-      context.lineWidth = 0.65
-      context.stroke()
-
-      // Delicate central crease/vein hint for realistic petal texture
-      context.beginPath()
-      context.moveTo(0, r * 0.68)
-      context.quadraticCurveTo(r * 0.05 * (petal.curlBias - 1) * 10, r * 0.12, -r * 0.04, -r * 0.42)
-      context.strokeStyle = `rgba(${petal.palette.base}, ${alpha * 0.22})`
-      context.lineWidth = 0.5
-      context.stroke()
-
-      context.restore()
-    }
-
-    const drawFourPointStar = (x, y, radius, rotation, color, alpha) => {
-      context.save()
-      context.translate(x, y)
-      context.rotate(rotation)
-      context.globalCompositeOperation = 'source-over'
-      context.shadowBlur = 0
-      context.shadowColor = 'transparent'
-      context.beginPath()
-      const inner = radius * 0.28
-      for (let i = 0; i < 8; i += 1) {
-        const rad = i % 2 === 0 ? radius : inner
-        const a = (i * Math.PI) / 4
-        const px = Math.cos(a) * rad
-        const py = Math.sin(a) * rad
-        if (i === 0) context.moveTo(px, py)
-        else context.lineTo(px, py)
-      }
-      context.closePath()
-
-      context.fillStyle = `rgba(${color}, ${alpha})`
-      context.fill()
-      context.restore()
-    }
-
-    const emitSparkle = (x, y, options = {}) => {
-      if (sparkles.length >= 130) sparkles.shift()
-      const color = sparkleColors[Math.floor(Math.random() * sparkleColors.length)]
-      sparkles.push({
-        x,
-        y,
-        vx: options.vx ?? (Math.random() - 0.5) * 0.030,
-        vy: options.vy ?? -(0.008 + Math.random() * 0.026),
-        radius: options.radius ?? 2.6 + Math.random() * 3.8,
-        rotation: Math.random() * Math.PI,
-        rotSpeed: (Math.random() - 0.5) * 0.0032,
-        color,
-        life: 0,
-        maxLife: options.maxLife ?? 590 + Math.random() * 140, // ~650ms fade
-      })
-    }
-
-    const handleMouseMove = (event) => {
-      const mx = event.clientX
-      const my = event.clientY
-      cursor.x = mx
-      cursor.y = my
-      cursor.active = true
-
-      const dist = Math.hypot(mx - cursor.lastEmitX, my - cursor.lastEmitY)
-      if (dist >= 16) {
-        cursor.lastEmitX = mx
-        cursor.lastEmitY = my
-        emitSparkle(mx + (Math.random() - 0.5) * 8, my + (Math.random() - 0.5) * 8, {
-          radius: 1.8 + Math.random() * 2.0,
-          maxLife: 480 + Math.random() * 140,
-        })
-      }
-    }
-
-    const handleMouseLeave = () => {
-      cursor.active = false
-      cursor.x = -9999
-      cursor.y = -9999
-    }
-
-    const handleClick = (event) => {
-      const cx = event.clientX
-      const cy = event.clientY
-
-      // Graceful mini bloom of 7 softly glowing rose petals (12px - 22px)
-      const petalBurstCount = 7
-      for (let i = 0; i < petalBurstCount; i += 1) {
-        if (burstPetals.length >= 48) burstPetals.shift()
-        const angle = (Math.PI * 2 * i) / petalBurstCount + (Math.random() - 0.5) * 0.45
-        const speed = 0.08 + Math.random() * 0.09
-        const petal = createPetal(cx, cy, {
-          size: 12 + Math.random() * 10, // 12px - 22px
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 0.025,
-          angle: angle + Math.PI * 0.5,
-          spinSpeed: (Math.random() - 0.5) * 0.0038,
-        })
-        petal.life = 0
-        petal.maxLife = 1450 + Math.random() * 600
-        burstPetals.push(petal)
-      }
-
-      // Subtle accompanying soft dust specks on click
-      for (let i = 0; i < 4; i += 1) {
-        const angle = Math.random() * Math.PI * 2
-        const speed = 0.030 + Math.random() * 0.052
-        emitSparkle(cx, cy, {
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          radius: 2 + Math.random() * 2.4,
-          maxLife: 500 + Math.random() * 180,
-        })
-      }
-    }
-
-    let prevTime = 0
-    const draw = (now = 0) => {
-      const dt = prevTime ? Math.min(now - prevTime, 48) : 16.67
-      prevTime = now
-
-      context.clearRect(0, 0, width, height)
-
-      // 1. Ambient drifting glowing rose petals with soft breeze repulsion
-      for (let i = 0; i < ambientPetals.length; i += 1) {
-        const p = ambientPetals[i]
-        const sway = Math.sin(now * p.swayFreq + p.swayPhase) * p.swayAmp
-
-        if (cursor.active) {
-          const dx = p.x - cursor.x
-          const dy = p.y - cursor.y
-          const distSq = dx * dx + dy * dy
-          const repulseRadius = 150
-          if (distSq > 0.1 && distSq < repulseRadius * repulseRadius) {
-            const dist = Math.sqrt(distSq)
-            const strength = (1 - dist / repulseRadius) * 0.020
-            p.breezeX += (dx / dist) * strength * dt * 0.08
-            p.breezeY += (dy / dist) * strength * dt * 0.08
-          }
-        }
-
-        // Smooth breeze damping
-        p.breezeX *= Math.pow(0.92, dt / 16.67)
-        p.breezeY *= Math.pow(0.92, dt / 16.67)
-
-        p.x += (p.vx + sway + p.breezeX) * dt
-        p.y += (p.vy + p.breezeY) * dt
-        p.angle += p.spinSpeed * dt
-
-        // Soft wrap seamlessly around viewport bounds
-        const pad = 38
-        if (p.y > height + pad) {
-          p.y = -pad
-          p.x = Math.random() * (width + 80) - 40
-        }
-        if (p.x > width + pad) p.x = -pad
-        if (p.x < -pad) p.x = width + pad
-
-        renderPetal(p, p.baseOpacity, now)
-      }
-
-      // 2. Click rose petal bloom bursts
-      for (let i = burstPetals.length - 1; i >= 0; i -= 1) {
-        const p = burstPetals[i]
-        p.life += dt
-        if (p.life >= p.maxLife) {
-          burstPetals.splice(i, 1)
-          continue
-        }
-
-        const drag = Math.pow(0.965, dt / 16.67)
-        p.vx *= drag
-        p.vy = p.vy * drag + 0.00005 * dt
-        p.x += p.vx * dt
-        p.y += p.vy * dt
-        p.angle += p.spinSpeed * dt
-
-        const progress = p.life / p.maxLife
-        const fade = Math.sin(Math.min(1, progress * 5) * Math.PI * 0.5) * (1 - progress * progress)
-        renderPetal(p, Math.min(0.86, p.baseOpacity * 1.15) * fade, now)
-      }
-
-      // 3. Fairy stardust 4-point star particles (cursor trail + click bloom)
-      for (let i = sparkles.length - 1; i >= 0; i -= 1) {
-        const s = sparkles[i]
-        s.life += dt
-        if (s.life >= s.maxLife) {
-          sparkles.splice(i, 1)
-          continue
-        }
-
-        s.x += s.vx * dt
-        s.y += s.vy * dt
-        s.rotation += s.rotSpeed * dt
-
-        const progress = s.life / s.maxLife
-        const twinkle = 0.78 + 0.22 * Math.sin(progress * Math.PI * 3)
-        const alpha = (1 - progress) * twinkle * (lightTheme ? 0.30 : 0.34)
-        const radius = s.radius * (0.55 + 0.45 * (1 - progress))
-
-        drawFourPointStar(s.x, s.y, radius, s.rotation, s.color, alpha)
-      }
-
-      frameId = window.requestAnimationFrame(draw)
-    }
-
-    window.addEventListener('resize', resize)
-    window.addEventListener('mousemove', handleMouseMove, { passive: true })
-    window.addEventListener('mouseleave', handleMouseLeave)
-    window.addEventListener('click', handleClick, { passive: true })
-    frameId = window.requestAnimationFrame(draw)
 
     return () => {
-      window.removeEventListener('resize', resize)
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseleave', handleMouseLeave)
-      window.removeEventListener('click', handleClick)
-      if (frameId) window.cancelAnimationFrame(frameId)
+      stop()
+      resizeObserver?.disconnect()
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerleave', handlePointerLeave)
+      window.removeEventListener('scroll', handleScroll)
+      window.removeEventListener('resize', handleResize)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      motionQuery.removeEventListener?.('change', handleMotionChange)
+      canvas.removeEventListener('webglcontextlost', handleContextLost)
+      gl.deleteBuffer(uvBuffer)
+      gl.deleteBuffer(indexBuffer)
+      gl.deleteProgram(program)
+      gl.deleteShader(vertShader)
+      gl.deleteShader(fragShader)
     }
-  }, [theme])
+  }, [])
+
+  const isLight = theme === 'light'
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="ambient-canvas fixed inset-0 w-full h-full z-0 pointer-events-none"
+    <div
+      className="ambient-canvas fixed inset-0 w-full h-full z-0 overflow-hidden pointer-events-none"
       aria-hidden="true"
-    />
+      style={COMPOSITOR_LAYER_STYLE}
+    >
+      {/* Subtle monochrome smoky backdrop & WebGL fallback */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(ellipse 68% 56% at 52% 48%, rgba(152, 144, 162, 0.08) 0%, #070B14 70%)',
+          opacity: isLight ? 0 : 1,
+          transition: 'opacity 320ms ease',
+        }}
+      />
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(ellipse 68% 56% at 52% 48%, #FFFFFF 0%, #FAF8FF 72%, #EFECEF 100%)',
+          opacity: isLight ? 1 : 0,
+          transition: 'opacity 320ms ease',
+        }}
+      />
+      {!webglFailed && (
+        <canvas
+          ref={canvasRef}
+          className="relative block w-full h-full pointer-events-none"
+        />
+      )}
+    </div>
   )
 }
 
@@ -510,13 +746,55 @@ function SectionHeading({ eyebrow, title, description }) {
 
 function Header({ theme, onToggleTheme }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [isScrolled, setIsScrolled] = useState(() => (
+    typeof window !== 'undefined' ? window.scrollY > 24 : false
+  ))
+  const [activeSection, setActiveSection] = useState('about')
   const headerRef = useRef(null)
   const scrollTimerRef = useRef(null)
 
-  useEffect(() => () => {
-    if (scrollTimerRef.current !== null) {
-      window.clearTimeout(scrollTimerRef.current)
+  useEffect(() => {
+    let lastScrolled = window.scrollY > 24
+
+    const onScroll = () => {
+      const next = window.scrollY > 24
+      if (next !== lastScrolled) {
+        lastScrolled = next
+        setIsScrolled(next)
+      }
     }
+
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (scrollTimerRef.current !== null) {
+        window.clearTimeout(scrollTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return undefined
+    const sectionIds = navLinks.map(([, id]) => id)
+    const sections = sectionIds
+      .map((id) => document.getElementById(id))
+      .filter(Boolean)
+    if (!sections.length) return undefined
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)
+        if (visible[0]?.target?.id) {
+          setActiveSection(visible[0].target.id)
+        }
+      },
+      { rootMargin: '-28% 0px -52% 0px', threshold: [0.1, 0.35, 0.6] }
+    )
+
+    for (const section of sections) observer.observe(section)
+    return () => observer.disconnect()
   }, [])
 
   const closeMenu = () => {
@@ -535,43 +813,54 @@ function Header({ theme, onToggleTheme }) {
     scrollTimerRef.current = window.setTimeout(() => {
       const target = document.getElementById(targetId)
       if (!target) return
-      const navbarHeight = headerRef.current?.offsetHeight ?? 0
+      const capsuleBottom = headerRef.current?.querySelector('.nav-shell')?.getBoundingClientRect().bottom
+      const navbarClearance = Math.round(capsuleBottom ?? headerRef.current?.offsetHeight ?? 76) + 12
       const elementTop = target.getBoundingClientRect().top + window.scrollY
       window.scrollTo({
-        top: Math.max(0, elementTop - navbarHeight),
+        top: Math.max(0, elementTop - navbarClearance),
         behavior: 'smooth',
       })
     }, 150)
   }
 
   return (
-    <header ref={headerRef} className="site-header z-50 pointer-events-auto">
-      <nav className="nav-shell" aria-label="Main navigation">
-        <a className="wordmark" href="#home" onClick={closeMenu} aria-label="Shwe Sin Phoo Lwin, home">
+    <header
+      ref={headerRef}
+      className="site-header fixed top-3 sm:top-4 inset-x-0 z-50 px-3 sm:px-6 pointer-events-none"
+    >
+      <nav
+        className={`nav-shell${isScrolled ? ' is-scrolled' : ''} pointer-events-auto mx-auto max-w-5xl rounded-full px-3 sm:px-4 h-14 flex items-center justify-between transition-all duration-300`}
+        aria-label="Main navigation"
+      >
+        <a className="wordmark shrink-0" href="#home" onClick={closeMenu} aria-label="Shwe Sin Phoo Lwin, home">
           <span className="wordmark-mark">S</span>
           <span>shwe<span className="wordmark-dot">.</span></span>
         </a>
 
-        <div className="desktop-nav">
+        <div className="desktop-nav hidden md:flex items-center gap-1">
           {navLinks.map(([label, id]) => (
-            <a key={id} href={`#${id}`} className="nav-link">
+            <a
+              key={id}
+              href={`#${id}`}
+              className={`nav-link${activeSection === id ? ' is-active' : ''} px-3.5 py-1.5 rounded-full text-sm font-medium transition-all duration-200`}
+            >
               {label}
             </a>
           ))}
         </div>
 
-        <div className="nav-actions">
+        <div className="nav-actions flex items-center gap-2">
           <button
             type="button"
-            className="theme-toggle"
+            className="theme-toggle nav-icon-btn w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200"
             onClick={onToggleTheme}
             aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
             title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           >
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
           <a
-            className="nav-social"
+            className="nav-social nav-icon-btn w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200"
             href={portfolioData.github}
             target="_blank"
             rel="noreferrer"
@@ -580,49 +869,60 @@ function Header({ theme, onToggleTheme }) {
           >
             <SiGithub aria-hidden="true" />
           </a>
-          <a className="nav-contact" href="#contact">Let&apos;s talk <ArrowUpRightIcon /></a>
+          <a
+            className="nav-contact hidden sm:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition-all duration-200 group"
+            href="#contact"
+          >
+            <span>Let&apos;s talk</span>
+            <ArrowRight size={14} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+          </a>
           <button
             type="button"
-            className="menu-toggle"
+            className="menu-toggle nav-icon-btn md:hidden w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
             aria-controls="mobile-navigation"
             onClick={() => setMenuOpen(!menuOpen)}
           >
-            {menuOpen ? <X size={20} /> : <Menu size={20} />}
+            {menuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
         </div>
-
-        <AnimatePresence>
-          {menuOpen && (
-            <motion.div
-              id="mobile-navigation"
-              className="mobile-nav z-50 pointer-events-auto"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.22 }}
-            >
-              {navLinks.map(([label, id]) => (
-                <a
-                  key={id}
-                  href={`#${id}`}
-                  className="mobile-nav-link w-full"
-                  onClick={(event) => handleMobileNavClick(event, id)}
-                >
-                  {label}<ArrowDownRight size={16} aria-hidden="true" />
-                </a>
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
       </nav>
+
+      <AnimatePresence>
+        {menuOpen && (
+          <motion.div
+            id="mobile-navigation"
+            className="mobile-nav md:hidden pointer-events-auto mt-2 mx-auto max-w-5xl rounded-2xl p-3 flex flex-col gap-1"
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {navLinks.map(([label, id]) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                className={`mobile-nav-link${activeSection === id ? ' is-active' : ''} w-full`}
+                onClick={(event) => handleMobileNavClick(event, id)}
+              >
+                <span>{label}</span>
+                <ArrowDownRight size={15} aria-hidden="true" />
+              </a>
+            ))}
+            <a
+              href="#contact"
+              className="mobile-nav-cta w-full mt-1.5"
+              onClick={(event) => handleMobileNavClick(event, 'contact')}
+            >
+              <span>Let&apos;s talk</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </a>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   )
-}
-
-function ArrowUpRightIcon() {
-  return <ArrowDownRight size={15} className="arrow-up-right" aria-hidden="true" />
 }
 
 function Hero() {
