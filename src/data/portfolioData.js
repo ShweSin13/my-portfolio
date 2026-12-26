@@ -13,7 +13,7 @@ export const portfolioData = {
   phone: '09-780067137',
   telegram: '@RyanBoo13',
   telegramUrl: 'https://t.me/RyanBoo13',
-  viber: '09898467052',
+  viber: '09-898467052',
   viberUrl: 'viber://chat?number=%2B959898467052',
   location: 'Hlaing Township, Yangon, Myanmar',
   github: 'https://github.com/ShweSin13',
@@ -63,9 +63,6 @@ export const portfolioData = {
       description: 'Exploring practical applications of machine learning and language technology.',
       items: [
         'Natural Language Processing',
-        'XLM-RoBERTa',
-        'mBERT',
-        'BiLSTM',
         'Data Mining',
         'Machine Learning Clustering',
         'AIoT',
@@ -91,10 +88,11 @@ export const portfolioData = {
       title: 'Lat-Kan AI (လက်ကမ်း AI)',
       categories: ['AI & Data', 'Web Dev'],
       description:
-        'A mobile-first, bilingual (Burmese/English) AI web app for rural Myanmar women using low-end Android phones and navigating unreliable connectivity.',
+        'A mobile-first, bilingual (Burmese/English) AI web app for rural Myanmar women on low-end Android phones with unreliable connectivity. Team hackathon project — contributed to user research, ideation, and testing.',
       technologies: ['AI Web App', 'Mobile-First', 'Bilingual UX'],
       badge: 'APTYPS Hackathon 2026',
-      link: 'https://github.com/RUSS-Sebastian/lat-kan-ai',
+      link: 'https://lat-kan-ai.vercel.app',
+      linkLabel: 'Live Demo',
     },
     {
       title: 'Hate Speech Detection System',

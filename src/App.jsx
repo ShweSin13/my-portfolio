@@ -24,6 +24,7 @@ import {
   Award,
   BrainCircuit,
   Check,
+  ChevronDown,
   Code2,
   Copy,
   ExternalLink,
@@ -753,52 +754,80 @@ function Header({ theme, onToggleTheme }) {
   const [isScrolled, setIsScrolled] = useState(() => (
     typeof window !== 'undefined' ? window.scrollY > 24 : false
   ))
-  const [activeSection, setActiveSection] = useState('about')
+  const [activeSection, setActiveSection] = useState('')
+  const activeSectionRef = useRef('')
   const headerRef = useRef(null)
   const scrollTimerRef = useRef(null)
 
   useEffect(() => {
     let lastScrolled = window.scrollY > 24
+    let rafId = 0
+    const sectionIds = navLinks.map(([, id]) => id)
 
-    const onScroll = () => {
-      const next = window.scrollY > 24
-      if (next !== lastScrolled) {
-        lastScrolled = next
-        setIsScrolled(next)
+    const updateActiveSection = () => {
+      rafId = 0
+      const nextScrolled = window.scrollY > 24
+      if (nextScrolled !== lastScrolled) {
+        lastScrolled = nextScrolled
+        setIsScrolled(nextScrolled)
+      }
+
+      const sections = sectionIds
+        .map((id) => document.getElementById(id))
+        .filter(Boolean)
+      if (!sections.length) return
+
+      const triggerY = Math.min(window.innerHeight * 0.32, 220)
+      const firstSectionTop = sections[0].getBoundingClientRect().top + window.scrollY
+      let nextId = ''
+
+      if (window.scrollY < firstSectionTop - triggerY) {
+        nextId = ''
+      } else if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24) {
+        nextId = sections[sections.length - 1].id
+      } else {
+        for (const section of sections) {
+          const rect = section.getBoundingClientRect()
+          if (rect.top <= triggerY && rect.bottom > 0) {
+            nextId = section.id
+          }
+        }
+      }
+
+      if (nextId !== activeSectionRef.current) {
+        activeSectionRef.current = nextId
+        setActiveSection(nextId)
       }
     }
 
-    window.addEventListener('scroll', onScroll, { passive: true })
+    const scheduleUpdate = () => {
+      if (rafId) return
+      rafId = window.requestAnimationFrame(updateActiveSection)
+    }
+
+    window.addEventListener('scroll', scheduleUpdate, { passive: true })
+    window.addEventListener('resize', scheduleUpdate, { passive: true })
+
+    let resizeObserver = null
+    if (typeof ResizeObserver !== 'undefined') {
+      const mainEl = document.querySelector('main')
+      if (mainEl) {
+        resizeObserver = new ResizeObserver(scheduleUpdate)
+        resizeObserver.observe(mainEl)
+      }
+    }
+
+    scheduleUpdate()
+
     return () => {
-      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('scroll', scheduleUpdate)
+      window.removeEventListener('resize', scheduleUpdate)
+      resizeObserver?.disconnect()
+      if (rafId) window.cancelAnimationFrame(rafId)
       if (scrollTimerRef.current !== null) {
         window.clearTimeout(scrollTimerRef.current)
       }
     }
-  }, [])
-
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return undefined
-    const sectionIds = navLinks.map(([, id]) => id)
-    const sections = sectionIds
-      .map((id) => document.getElementById(id))
-      .filter(Boolean)
-    if (!sections.length) return undefined
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)
-        if (visible[0]?.target?.id) {
-          setActiveSection(visible[0].target.id)
-        }
-      },
-      { rootMargin: '-28% 0px -52% 0px', threshold: [0.1, 0.35, 0.6] }
-    )
-
-    for (const section of sections) observer.observe(section)
-    return () => observer.disconnect()
   }, [])
 
   const closeMenu = () => {
@@ -863,16 +892,6 @@ function Header({ theme, onToggleTheme }) {
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
-          <a
-            className="nav-social nav-icon-btn w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200"
-            href={portfolioData.github}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="Visit Shwe Sin Phoo Lwin on GitHub"
-            title="GitHub"
-          >
-            <SiGithub aria-hidden="true" />
-          </a>
           <a
             className="nav-contact hidden sm:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition-all duration-200 group"
             href="#contact"
@@ -987,30 +1006,49 @@ function Hero() {
           </p>
         </Reveal>
         <Reveal delay={0.2}>
-          <div className="hero-actions justify-center lg:justify-start">
-            <a href="#projects" className="button button-primary">
-              View Projects <ArrowDownRight size={17} />
-            </a>
-            <a
-              href={`${import.meta.env.BASE_URL}cv.pdf`}
-              download="Shwe_Sin_Phoo_Lwin_CV.pdf"
-              className="button button-secondary"
-            >
-              Download CV <ArrowDown size={16} />
-            </a>
-          </div>
-          <div className="hero-socials justify-center lg:justify-start">
-            <a href={portfolioData.github} target="_blank" rel="noreferrer">
-              <SiGithub aria-hidden="true" /> GitHub <ExternalLink size={13} />
-            </a>
-            <span className="social-separator" />
-            <a href={`mailto:${portfolioData.email}`}>
-              <Mail size={16} /> Email <ExternalLink size={13} />
-            </a>
-            <span className="social-separator" />
-            <a href={portfolioData.telegramUrl} target="_blank" rel="noreferrer">
-              <FaTelegramPlane aria-hidden="true" /> Telegram <ExternalLink size={13} />
-            </a>
+          <div className="hero-cta-stack inline-flex flex-col items-center gap-3.5 w-fit mx-auto lg:mx-0">
+            <div className="hero-actions justify-center">
+              <a href="#projects" className="button button-primary">
+                View Projects <ArrowDownRight size={17} />
+              </a>
+              <a
+                href={`${import.meta.env.BASE_URL}cv.pdf`}
+                download="Shwe_Sin_Phoo_Lwin_CV.pdf"
+                className="button button-secondary"
+              >
+                Download CV <ArrowDown size={16} />
+              </a>
+            </div>
+            <div className="hero-socials flex items-center justify-center gap-3">
+              <a
+                href={portfolioData.github}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="GitHub"
+                title="GitHub"
+                className="hero-social-btn w-11 h-11 rounded-full flex items-center justify-center transition-all duration-200 hover:-translate-y-0.5"
+              >
+                <SiGithub size={19} aria-hidden="true" />
+              </a>
+              <a
+                href={`mailto:${portfolioData.email}`}
+                aria-label="Email"
+                title="Email"
+                className="hero-social-btn w-11 h-11 rounded-full flex items-center justify-center transition-all duration-200 hover:-translate-y-0.5"
+              >
+                <Mail size={19} aria-hidden="true" />
+              </a>
+              <a
+                href={portfolioData.telegramUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Telegram"
+                title="Telegram"
+                className="hero-social-btn w-11 h-11 rounded-full flex items-center justify-center transition-all duration-200 hover:-translate-y-0.5"
+              >
+                <FaTelegramPlane size={19} aria-hidden="true" />
+              </a>
+            </div>
           </div>
         </Reveal>
       </div>
@@ -1048,13 +1086,15 @@ function Hero() {
 
 function About() {
   return (
-    <section className="section-container about-section bg-transparent px-5 sm:px-8 scroll-mt-20" id="about">
+    <section className="section-container about-section bg-transparent px-5 sm:px-8 scroll-mt-24" id="about">
       <Reveal>
         <SectionHeading eyebrow="01 — A LITTLE ABOUT ME" title="Curiosity meets quality." />
       </Reveal>
       <div className="about-layout">
         <Reveal className="about-copy">
-          <p>{portfolioData.bio}</p>
+          <div className="about-bio-card rounded-2xl p-5 sm:p-6">
+            <p className="text-left leading-[1.75]">{portfolioData.bio}</p>
+          </div>
           <a href="#contact" className="text-link">More about working together <ArrowRight size={16} /></a>
         </Reveal>
         <div className="highlight-grid">
@@ -1074,7 +1114,7 @@ function About() {
 
 function Skills() {
   return (
-    <section className="section-container skills-section bg-transparent px-5 sm:px-8 scroll-mt-20" id="skills">
+    <section className="section-container skills-section bg-transparent px-5 sm:px-8 scroll-mt-24" id="skills">
       <Reveal>
         <SectionHeading
           eyebrow="02 — THE TOOLKIT"
@@ -1109,32 +1149,35 @@ function Skills() {
 function ProjectCard({ project, index }) {
   const projectNumber = String(portfolioData.projects.findIndex((item) => item.title === project.title) + 1).padStart(2, '0')
   const isFigmaProject = project.link?.includes('figma.com')
-  const LinkIcon = isFigmaProject ? SiFigma : SiGithub
+  const isGithubProject = project.link?.includes('github.com')
+  const LinkIcon = isFigmaProject ? SiFigma : isGithubProject ? SiGithub : null
 
   return (
-    <Reveal delay={(index % 3) * 0.06}>
-      <motion.article className="project-card" whileHover={{ y: -5 }} transition={{ duration: 0.2 }}>
+    <Reveal className="h-full" delay={(index % 3) * 0.06}>
+      <motion.article className="project-card h-full flex flex-col" whileHover={{ y: -5 }} transition={{ duration: 0.2 }}>
         <div className="project-content">
-          <div className="project-card-top">
-            <div className="project-categories">
-              {project.categories.map((category) => <span key={category}>{category}</span>)}
+          <div className="project-body flex-1 flex flex-col">
+            <div className="project-card-top">
+              <div className="project-categories">
+                {project.categories.map((category) => <span key={category}>{category}</span>)}
+              </div>
+              <div className="project-top-meta">
+                <span className="project-number">{projectNumber}</span>
+                {project.badge && <span className="project-badge">{project.badge}</span>}
+              </div>
             </div>
-            <div className="project-top-meta">
-              <span className="project-number">{projectNumber}</span>
-              {project.badge && <span className="project-badge">{project.badge}</span>}
+            <h3>{project.title}</h3>
+            <p className="project-description">{project.description}</p>
+            <div className="project-tech">
+              {project.technologies.map((technology) => <TechPill key={technology} label={technology} />)}
             </div>
           </div>
-          <h3>{project.title}</h3>
-          <p className="project-description">{project.description}</p>
-          <div className="project-tech">
-            {project.technologies.map((technology) => <TechPill key={technology} label={technology} />)}
-          </div>
-          <div className="project-footer">
+          <div className="project-footer mt-auto pt-4">
             {project.link ? (
               <a href={project.link} target="_blank" rel="noopener noreferrer" className="project-link">
-                <LinkIcon aria-hidden="true" />
-                {project.linkLabel ?? (isFigmaProject ? 'View in Figma' : 'View on GitHub')}
-                <ExternalLink size={14} />
+                {LinkIcon && <LinkIcon className="project-link-brand" aria-hidden="true" />}
+                <span>{project.linkLabel ?? (isFigmaProject ? 'View in Figma' : 'View on GitHub')}</span>
+                <ExternalLink size={14} aria-hidden="true" />
               </a>
             ) : (
               <span className="project-coming-soon">{project.badge}</span>
@@ -1148,12 +1191,14 @@ function ProjectCard({ project, index }) {
 
 function Projects() {
   const [activeCategory, setActiveCategory] = useState('All')
+  const [showAll, setShowAll] = useState(false)
   const filteredProjects = activeCategory === 'All'
     ? portfolioData.projects
     : portfolioData.projects.filter((project) => project.categories.includes(activeCategory))
+  const visibleProjects = showAll ? filteredProjects : filteredProjects.slice(0, 6)
 
   return (
-    <section className="section-container projects-section bg-transparent px-5 sm:px-8 scroll-mt-20" id="projects">
+    <section className="section-container projects-section bg-transparent px-5 sm:px-8 scroll-mt-24" id="projects">
       <Reveal>
         <SectionHeading
           eyebrow="03 — SELECTED WORK"
@@ -1168,7 +1213,10 @@ function Projects() {
             type="button"
             aria-pressed={activeCategory === category}
             className={activeCategory === category ? 'filter-tab active' : 'filter-tab'}
-            onClick={() => setActiveCategory(category)}
+            onClick={() => {
+              setActiveCategory(category)
+              setShowAll(false)
+            }}
           >
             {category}
             {category === 'All' && <span className="filter-count">{portfolioData.projects.length}</span>}
@@ -1177,11 +1225,28 @@ function Projects() {
       </div>
       <motion.div layout className="projects-grid">
         <AnimatePresence mode="popLayout">
-          {filteredProjects.map((project, index) => (
+          {visibleProjects.map((project, index) => (
             <ProjectCard key={project.title} project={project} index={index} />
           ))}
         </AnimatePresence>
       </motion.div>
+      {filteredProjects.length > 6 && (
+        <div className="mt-8 flex justify-center">
+          <button
+            type="button"
+            className="projects-toggle-btn rounded-full px-5 py-2.5 text-sm font-medium inline-flex items-center gap-2 transition-all duration-200"
+            aria-expanded={showAll}
+            onClick={() => setShowAll((prev) => !prev)}
+          >
+            <span>{showAll ? 'Show less' : `Show all ${filteredProjects.length} projects`}</span>
+            <ChevronDown
+              size={16}
+              className={`transition-transform duration-200${showAll ? ' rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      )}
       <div className="projects-endnote">
         <span className="endnote-line" />
         <span>More ideas in progress</span>
@@ -1195,7 +1260,7 @@ function Education() {
   const [failedLogos, setFailedLogos] = useState({})
 
   return (
-    <section className="section-container education-section bg-transparent px-5 sm:px-8 scroll-mt-20" id="education">
+    <section className="section-container education-section bg-transparent px-5 sm:px-8 scroll-mt-24" id="education">
       <Reveal>
         <SectionHeading
           eyebrow="04 — LEARNING JOURNEY"
@@ -1247,7 +1312,7 @@ function Education() {
   )
 }
 
-function CopyControl({ value, label }) {
+function CopyControl({ value, label, compact = false }) {
   const [copyState, setCopyState] = useState('idle')
 
   useEffect(() => {
@@ -1266,37 +1331,45 @@ function CopyControl({ value, label }) {
   }
 
   return (
-    <div className="copy-control">
+    <div className="copy-control shrink-0">
       <button
         type="button"
-        className={`copy-button ${copyState}`}
+        className={`copy-button${compact ? ' copy-button-compact w-7 h-7 rounded-lg p-0' : ''} ${copyState}`}
         onClick={copyValue}
         aria-label={copyState === 'copied' ? `${label} copied` : `Copy ${label}`}
-        title={copyState === 'error' ? 'Clipboard unavailable — select and copy the value manually' : `Copy ${label}`}
+        title={copyState === 'error' ? 'Clipboard unavailable — select and copy the value manually' : copyState === 'copied' ? 'Copied!' : `Copy ${label}`}
       >
-        {copyState === 'copied' ? <Check size={15} /> : <Copy size={15} />}
-        <span>{copyState === 'copied' ? 'Copied!' : copyState === 'error' ? 'Retry' : 'Copy'}</span>
-      </button>
-      <AnimatePresence>
-        {copyState !== 'idle' && (
-          <motion.span
-            className={`copy-feedback ${copyState}`}
-            role="status"
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 2 }}
-          >
-            {copyState === 'copied' ? 'Copied!' : 'Copy failed'}
-          </motion.span>
+        {copyState === 'copied' ? <Check size={compact ? 13 : 15} /> : <Copy size={compact ? 13 : 15} />}
+        {!compact && (
+          <span>{copyState === 'copied' ? 'Copied!' : copyState === 'error' ? 'Retry' : 'Copy'}</span>
         )}
-      </AnimatePresence>
+      </button>
+      {compact ? (
+        <span className="visually-hidden" role="status">
+          {copyState === 'copied' ? `${label} copied` : copyState === 'error' ? 'Copy failed' : ''}
+        </span>
+      ) : (
+        <AnimatePresence>
+          {copyState !== 'idle' && (
+            <motion.span
+              className={`copy-feedback ${copyState}`}
+              role="status"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 2 }}
+            >
+              {copyState === 'copied' ? 'Copied!' : 'Copy failed'}
+            </motion.span>
+          )}
+        </AnimatePresence>
+      )}
     </div>
   )
 }
 
 function Contact() {
   return (
-    <section className="contact-section bg-transparent scroll-mt-20" id="contact">
+    <section className="contact-section bg-transparent scroll-mt-24" id="contact">
       <div className="section-container contact-container px-5 sm:px-8">
         <Reveal>
           <div className="contact-card">
@@ -1312,35 +1385,75 @@ function Contact() {
               </a>
             </div>
             <div className="contact-details">
-              <div className="contact-detail-row with-copy">
-                <span className="contact-detail-icon"><Mail size={17} /></span>
-                <div><small>EMAIL</small><a href={`mailto:${portfolioData.email}`}>{portfolioData.email}</a></div>
-                <CopyControl value={portfolioData.email} label="email" />
+              <div className="contact-row">
+                <div className="contact-row-main">
+                  <span className="contact-detail-icon"><Mail size={15} aria-hidden="true" /></span>
+                  <div className="contact-row-text">
+                    <small>EMAIL</small>
+                    <a href={`mailto:${portfolioData.email}`}>{portfolioData.email}</a>
+                  </div>
+                </div>
+                <CopyControl value={portfolioData.email} label="email" compact />
               </div>
-              <div className="contact-detail-row with-copy">
-                <span className="contact-detail-icon"><Phone size={17} /></span>
-                <div><small>PHONE</small><a href={`tel:${portfolioData.phone.replaceAll('-', '')}`}>{portfolioData.phone}</a></div>
-                <CopyControl value={portfolioData.phone} label="phone number" />
+
+              <div className="contact-row">
+                <div className="contact-row-main">
+                  <span className="contact-detail-icon"><Phone size={15} aria-hidden="true" /></span>
+                  <div className="contact-row-text">
+                    <small>PHONE</small>
+                    <a href={`tel:${portfolioData.phone.replaceAll('-', '')}`}>{portfolioData.phone}</a>
+                  </div>
+                </div>
+                <CopyControl value={portfolioData.phone} label="phone number" compact />
               </div>
-              <div className="contact-detail-row with-copy">
-                <span className="contact-detail-icon"><FaTelegramPlane aria-hidden="true" /></span>
-                <div><small>TELEGRAM</small><a href={portfolioData.telegramUrl} target="_blank" rel="noreferrer">{portfolioData.telegram}</a></div>
-                <CopyControl value={portfolioData.telegram} label="Telegram username" />
+
+              <div className="contact-row">
+                <div className="contact-row-main">
+                  <span className="contact-detail-icon"><FaTelegramPlane aria-hidden="true" /></span>
+                  <div className="contact-row-text">
+                    <small>TELEGRAM</small>
+                    <a href={portfolioData.telegramUrl} target="_blank" rel="noreferrer">{portfolioData.telegram}</a>
+                  </div>
+                </div>
+                <CopyControl value={portfolioData.telegram} label="Telegram username" compact />
               </div>
-              <div className="contact-detail-row with-copy">
-                <span className="contact-detail-icon"><FaViber aria-hidden="true" /></span>
-                <div><small>VIBER</small><a href={portfolioData.viberUrl}>{portfolioData.viber}</a></div>
-                <CopyControl value={portfolioData.viber} label="Viber number" />
+
+              <div className="contact-row">
+                <div className="contact-row-main">
+                  <span className="contact-detail-icon"><FaViber aria-hidden="true" /></span>
+                  <div className="contact-row-text">
+                    <small>VIBER</small>
+                    <a href={portfolioData.viberUrl}>{portfolioData.viber}</a>
+                  </div>
+                </div>
+                <CopyControl value={portfolioData.viber} label="Viber number" compact />
               </div>
-              <div className="contact-detail-row">
-                <span className="contact-detail-icon"><MapPin size={17} /></span>
-                <div><small>LOCATION</small><span>{portfolioData.location}</span></div>
+
+              <div className="contact-row">
+                <div className="contact-row-main">
+                  <span className="contact-detail-icon"><MapPin size={15} aria-hidden="true" /></span>
+                  <div className="contact-row-text">
+                    <small>LOCATION</small>
+                    <span>{portfolioData.location}</span>
+                  </div>
+                </div>
               </div>
-              <div className="contact-detail-row with-external">
-                <span className="contact-detail-icon"><SiGithub aria-hidden="true" /></span>
-                <div><small>GITHUB</small><a href={portfolioData.github} target="_blank" rel="noreferrer">{portfolioData.githubLabel}</a></div>
-                <ExternalLink size={14} className="contact-external" />
-              </div>
+
+              <a
+                href={portfolioData.github}
+                target="_blank"
+                rel="noreferrer"
+                className="contact-row"
+              >
+                <div className="contact-row-main">
+                  <span className="contact-detail-icon"><SiGithub aria-hidden="true" /></span>
+                  <div className="contact-row-text">
+                    <small>GITHUB</small>
+                    <span>{portfolioData.githubLabel}</span>
+                  </div>
+                </div>
+                <ExternalLink size={14} className="contact-external" aria-hidden="true" />
+              </a>
             </div>
           </div>
         </Reveal>
