@@ -712,6 +712,10 @@ function AmbientCanvas({ theme }) {
         <canvas
           ref={canvasRef}
           className="relative block w-full h-full pointer-events-none"
+          style={{
+            opacity: isLight ? 0.82 : 0.84,
+            transition: 'opacity 320ms ease',
+          }}
         />
       )}
     </div>
